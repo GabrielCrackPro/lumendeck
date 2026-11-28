@@ -5,7 +5,12 @@ import { api } from "../ipc";
 import { t } from "../i18n";
 import { truncateError } from "../utilities";
 import { activeConfigId, type SceneTarget } from "./profileMatch";
-import { applyingConfigKey, canDeleteProfile, configPendingKey } from "./configPicker";
+import {
+  applyingConfigKey,
+  canDeleteProfile,
+  configPendingKey,
+  deleteProfileThen,
+} from "./configPicker";
 import type { SceneProfile } from "@shared/types";
 
 export function useConfigPicker() {
@@ -94,14 +99,26 @@ export function useConfigPicker() {
     (scene: SceneProfile) => {
       if (!canDeleteProfile(scenes.length)) return;
       void run(`scene-delete-${scene.id}`, async () => {
-        await api.sceneDelete(scene.id).catch(() => {});
-        useStore.setState({ cfg: await api.getConfig() });
-        useStore
-          .getState()
-          .undoDelete(t("common.deleted-profile", { name: scene.name }), (next) => {
-            next.scenes.push(scene);
-          });
-      });
+        await deleteProfileThen(
+          () => api.sceneDelete(scene.id),
+          async () => {
+            useStore.setState({ cfg: await api.getConfig() });
+            useStore
+              .getState()
+              .undoDelete(t("common.deleted-profile", { name: scene.name }), (next) => {
+                next.scenes.push(scene);
+              });
+          },
+        );
+      }, (error) =>
+        useStore.getState().toast(
+          "error",
+          t("common.could-not-delete-profile-{name}-{error}", {
+            name: scene.name,
+            error: truncateError(error, 80),
+          }),
+        ),
+      );
     },
     [run, scenes.length],
   );

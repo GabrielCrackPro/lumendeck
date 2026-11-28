@@ -313,10 +313,41 @@ function ProgressBar({ media }: { media: MediaInfo }) {
   };
   const pendingSeek = useRef<{ pos: number; at: number } | null>(null);
   const paintRef = useRef<((pos: number) => void) | null>(null);
+  const playheadRef = useRef({ positionSec: 0, startedAt: 0, playing: false });
+  const mediaRef = useRef(media);
+  mediaRef.current = media;
+  const seekRequestRef = useRef(0);
+  const anchorPlayhead = (positionSec: number) => {
+    playheadRef.current = {
+      positionSec,
+      startedAt: performance.now(),
+      playing: mediaRef.current.playing,
+    };
+  };
+  const seekTo = (positionSec: number) => {
+    const request = ++seekRequestRef.current;
+    pendingSeek.current = { pos: positionSec, at: Date.now() };
+    reanchor(positionSec);
+    anchorPlayhead(positionSec);
+    paintRef.current?.(positionSec);
+    void api.mediaSeek(positionSec).catch(() => {
+      if (request !== seekRequestRef.current) return;
+      pendingSeek.current = null;
+      const currentMedia = mediaRef.current;
+      const currentPos = skewedPosition(
+        currentMedia.positionSec,
+        duration,
+        currentMedia.playing,
+        Date.now() - (currentMedia.positionUpdatedMs || Date.now()),
+      );
+      reanchor(currentPos);
+      anchorPlayhead(currentPos);
+      paintRef.current?.(currentPos);
+    });
+  };
   useEffect(() => {
     if (duration <= 0) return;
     let raf = 0;
-    const start = performance.now();
     const basePos = skewedPosition(
       media.positionSec,
       duration,
@@ -328,7 +359,13 @@ function ProgressBar({ media }: { media: MediaInfo }) {
       sampleAgreesWithSeek(basePos, pending?.pos ?? null, Date.now() - (pending?.at ?? 0))
     ) {
       reanchor(basePos);
+      pendingSeek.current = null;
     }
+    playheadRef.current = {
+      positionSec: basePos,
+      startedAt: performance.now(),
+      playing: media.playing,
+    };
     const paint = (pos: number) => {
       const fraction = progressFraction(pos, duration);
       if (fillRef.current) {
@@ -350,8 +387,9 @@ function ProgressBar({ media }: { media: MediaInfo }) {
     };
     paintRef.current = paint;
     const tick = () => {
-      const elapsed = media.playing ? (performance.now() - start) / 1000 : 0;
-      paint(Math.min(duration, basePos + elapsed));
+      const playhead = playheadRef.current;
+      const elapsed = playhead.playing ? (performance.now() - playhead.startedAt) / 1000 : 0;
+      paint(Math.min(duration, playhead.positionSec + elapsed));
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -383,10 +421,7 @@ function ProgressBar({ media }: { media: MediaInfo }) {
     const onUp = (e: PointerEvent) => {
       const pos = posFromEvent(e);
       setScrub(null);
-      pendingSeek.current = { pos, at: Date.now() };
-      reanchor(pos);
-      paintRef.current?.(pos);
-      void api.mediaSeek(pos).catch(() => {});
+      seekTo(pos);
     };
     const onCancel = () => setScrub(null);
     window.addEventListener("pointermove", onMove);
@@ -445,10 +480,7 @@ function ProgressBar({ media }: { media: MediaInfo }) {
           if (!key) return;
           e.preventDefault();
           const target = seekTarget(seekAnchor.current, duration, key);
-          reanchor(target);
-          pendingSeek.current = { pos: target, at: Date.now() };
-          paintRef.current?.(target);
-          void api.mediaSeek(target).catch(() => {});
+          seekTo(target);
         }}
         className="group relative h-7 min-w-0 flex-1 touch-none cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[rgb(var(--glow)/0.6)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--panel)]"
       >

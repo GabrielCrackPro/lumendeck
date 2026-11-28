@@ -58,6 +58,15 @@ export function newlyAddedEntries<T extends { id: string }>(
   return after.filter((entry) => !existingIds.has(entry.id));
 }
 
+export function entryToApplyAfterImport<T extends { id: string }>(
+  applyAfterImport: boolean,
+  before: readonly T[],
+  after: readonly T[],
+): T | undefined {
+  if (!applyAfterImport) return undefined;
+  return newlyAddedEntries(before, after)[0];
+}
+
 export function lastPickedEntry<T extends { source: string; kind: WallpaperKind }>(
   entries: readonly T[],
   picked: readonly ResolvedFile[],

@@ -99,12 +99,32 @@ export default function StickersTab() {
   }, [editing, selected]);
 
   useEffect(() => {
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
     import("@tauri-apps/api/event")
       .then(({ listen }) => {
-        listen<boolean>("sticker-placing", (e) => setPlacing(e.payload)).catch(() => {});
-        listen<boolean>("sticker-editor", (e) => setEditing(e.payload)).catch(() => {});
+        if (disposed) return;
+        const subscribe = <T,>(
+          event: "sticker-placing" | "sticker-editor",
+          update: (value: T) => void,
+        ) => {
+          void listen<T>(event, (e) => {
+            if (!disposed) update(e.payload);
+          })
+            .then((unlisten) => {
+              if (disposed) unlisten();
+              else unlisteners.push(unlisten);
+            })
+            .catch(() => {});
+        };
+        subscribe<string | null>("sticker-placing", (value) => setPlacing(value !== null));
+        subscribe<boolean>("sticker-editor", setEditing);
       })
       .catch(() => {});
+    return () => {
+      disposed = true;
+      unlisteners.forEach((unlisten) => unlisten());
+    };
   }, []);
 
   if (!cfg) return null;

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   extensionOf,
+  entryToApplyAfterImport,
   kindForPath,
   lastPickedEntry,
   nameForPath,
@@ -115,5 +116,15 @@ describe("gallery import results", () => {
     const added = [{ id: "new-1" }, { id: "new-2" }];
     expect(newlyAddedEntries([existing], [existing, ...added])).toEqual(added);
     expect(newlyAddedEntries([existing], [existing])).toEqual([]);
+  });
+
+  it("applies the newest newly added entry only when enabled", () => {
+    const existing = { id: "existing" };
+    const newest = { id: "newest" };
+    const older = { id: "older" };
+
+    expect(entryToApplyAfterImport(true, [existing], [newest, older, existing])).toBe(newest);
+    expect(entryToApplyAfterImport(false, [existing], [newest, older, existing])).toBeUndefined();
+    expect(entryToApplyAfterImport(true, [existing], [existing])).toBeUndefined();
   });
 });

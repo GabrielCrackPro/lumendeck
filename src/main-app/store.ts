@@ -15,8 +15,13 @@ import { api } from "./ipc";
 import { pruneDeviceColors } from "./deviceColors";
 import { baselineArrivals, markArrivals, type ArrivalMarks } from "./hotplug";
 import { truncateError } from "./utilities";
+import { createSerialQueue } from "./configSave";
 import type { AvailableUpdate } from "./updater";
 import type { UpdateCheckRecord } from "./components/updateCheck";
+
+const enqueueConfigSave = createSerialQueue();
+let configSaveRevision = 0;
+let pendingConfigSaves = 0;
 
 export interface NavRequest {
   tab: string;
@@ -129,6 +134,7 @@ export const useStore = create<Store>((set, get) => ({
   loadError: null,
 
   load: async () => {
+    const configRevisionAtStart = configSaveRevision;
     set({ loaded: false, loadError: null });
     const [cfgRes, rgbRes, mediaRes] = await Promise.allSettled([
       invokeWithTimeout<Config>("get_config"),
@@ -139,9 +145,9 @@ export const useStore = create<Store>((set, get) => ({
     const errors: string[] = [];
     const patch: Partial<Store> = { loaded: true };
 
-    if (cfgRes.status === "fulfilled") {
+    if (cfgRes.status === "fulfilled" && configRevisionAtStart === configSaveRevision) {
       patch.cfg = cfgRes.value;
-    } else {
+    } else if (cfgRes.status === "rejected") {
       errors.push(`config: ${String(cfgRes.reason)}`);
     }
     if (rgbRes.status === "fulfilled") {
@@ -219,19 +225,24 @@ export const useStore = create<Store>((set, get) => ({
   save: async (mutate) => {
     const current = get().cfg;
     if (!current) return;
+    const revision = ++configSaveRevision;
     const next = structuredClone(current);
     mutate(next);
+    pendingConfigSaves += 1;
     set({ cfg: next, saving: true });
     try {
-      const saved = await api.setConfig(next);
-      set({ cfg: saved });
+      const saved = await enqueueConfigSave(() => api.setConfig(next));
+      if (revision === configSaveRevision) set({ cfg: saved });
     } catch (e) {
       get().toast("error", i18next.t("common.save-failed-{error}", { error: truncateError(e, 140) }));
-      get()
-        .load()
-        .catch(() => {});
+      if (revision === configSaveRevision) {
+        get()
+          .load()
+          .catch(() => {});
+      }
     } finally {
-      set({ saving: false });
+      pendingConfigSaves -= 1;
+      set({ saving: pendingConfigSaves > 0 });
     }
   },
 

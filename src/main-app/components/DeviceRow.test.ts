@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceName, deviceTypeLabel } from "./DeviceRow";
+import { deviceName, deviceTypeLabel, shouldCommitDeviceRenameOnBlur } from "./DeviceRow";
 import type { RgbDeviceInfo } from "@shared/types";
 
 function device(over: Partial<RgbDeviceInfo> = {}): RgbDeviceInfo {
@@ -66,5 +66,21 @@ describe("deviceTypeLabel", () => {
 
   it("returns nothing rather than throwing on an empty type", () => {
     expect(deviceTypeLabel("")).toBe("");
+  });
+});
+
+describe("shouldCommitDeviceRenameOnBlur", () => {
+  it("does not commit when focus moves to the cancel button", () => {
+    const cancelButton = new EventTarget();
+
+    expect(shouldCommitDeviceRenameOnBlur(cancelButton, cancelButton)).toBe(false);
+  });
+
+  it("commits when focus leaves the rename controls", () => {
+    const cancelButton = new EventTarget();
+    const nextControl = new EventTarget();
+
+    expect(shouldCommitDeviceRenameOnBlur(nextControl, cancelButton)).toBe(true);
+    expect(shouldCommitDeviceRenameOnBlur(null, cancelButton)).toBe(true);
   });
 });

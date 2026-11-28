@@ -43,6 +43,7 @@ impl MediaInfo {
 }
 
 static TRACK_CHANGED: AtomicBool = AtomicBool::new(false);
+static SEEK_REFRESH: AtomicBool = AtomicBool::new(false);
 
 pub fn take_track_change() -> bool {
     TRACK_CHANGED.swap(false, Ordering::Relaxed)
@@ -69,12 +70,16 @@ fn poll_loop() {
     let mut last: Option<MediaInfo> = None;
 
     loop {
+        let seek_refresh = SEEK_REFRESH.swap(false, Ordering::Relaxed);
         let current = read_current().inspect_err(|e| log::debug!("media session read failed: {e}")).ok().flatten();
+        if seek_refresh && current.is_none() {
+            SEEK_REFRESH.store(true, Ordering::Relaxed);
+        }
 
         match (&last, &current) {
             (None, None) => {}
             (Some(prev), Some(next)) => {
-                if prev.key() != next.key() {
+                if update_needed(prev, next, seek_refresh) {
                     if prev.track_key() != next.track_key() {
                         TRACK_CHANGED.store(true, Ordering::Relaxed);
                     }
@@ -578,9 +583,14 @@ pub fn seek(position_sec: f64) -> Result<(), String> {
                     } else {
                         // Sender refused silently; not fatal, the UI resyncs.
                     }
+                    SEEK_REFRESH.store(true, Ordering::Relaxed);
                 })
                 .map_err(|e| format!("seek failed: {e}"))
         })
+}
+
+fn update_needed(previous: &MediaInfo, next: &MediaInfo, seek_refresh: bool) -> bool {
+    seek_refresh || previous.key() != next.key()
 }
 
 // ---------- off-thread entry points ----------
@@ -676,6 +686,30 @@ fn init_apartment() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seek_refresh_publishes_same_track_position_change() {
+        let before = MediaInfo {
+            title: "Track".into(),
+            artist: "Artist".into(),
+            album: "Album".into(),
+            app_id: "player".into(),
+            playing: true,
+            art: String::new(),
+            app_icon: String::new(),
+            position_sec: 10.0,
+            duration_sec: 120.0,
+            position_updated_ms: 1_000,
+            shuffle: None,
+            repeat: None,
+        };
+        let mut after = before.clone();
+        after.position_sec = 40.0;
+
+        assert_eq!(before.key(), after.key());
+        assert!(!update_needed(&before, &after, false));
+        assert!(update_needed(&before, &after, true));
+    }
 
     #[test]
     fn aumid_package_full_name_splits_on_bang() {

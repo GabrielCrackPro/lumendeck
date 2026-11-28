@@ -1,10 +1,11 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   configName,
   isDuplicateConfigName,
   canDeleteProfile,
   configPendingKey,
   applyingConfigKey,
+  deleteProfileThen,
   wallpaperSourceLabel,
 } from "./configPicker";
 
@@ -92,6 +93,20 @@ describe("canDeleteProfile", () => {
 
   it("stays refused at zero, where there is nothing left to delete", () => {
     expect(canDeleteProfile(0)).toBe(false);
+  });
+});
+
+describe("deleteProfileThen", () => {
+  it("does not run success updates when deletion fails", async () => {
+    const afterDelete = vi.fn(async () => {});
+
+    await expect(
+      deleteProfileThen(async () => {
+        throw new Error("delete failed");
+      }, afterDelete),
+    ).rejects.toThrow("delete failed");
+
+    expect(afterDelete).not.toHaveBeenCalled();
   });
 });
 

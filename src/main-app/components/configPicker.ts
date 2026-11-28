@@ -3,6 +3,14 @@ export function canDeleteProfile(count: number): boolean {
   return count > 1;
 }
 
+export async function deleteProfileThen(
+  remove: () => Promise<void>,
+  afterDelete: () => Promise<void>,
+): Promise<void> {
+  await remove();
+  await afterDelete();
+}
+
 export function configPendingKey(id: string): string {
   return `scene-${id}`;
 }

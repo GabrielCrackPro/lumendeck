@@ -23,7 +23,12 @@ import { MediaPickerModal } from "../MediaPickerModal";
 import { DiscoverPanel } from "../discover/DiscoverPanel";
 import { DEFAULT_QUERY, deriveGalleryView, type GalleryQuery, type SelectContext } from "../gallery/galleryQuery";
 import { GalleryThumb } from "../gallery/GalleryThumb";
-import { lastPickedEntry, newlyAddedEntries, resolvePicked } from "../gallery/mediaKind";
+import {
+  entryToApplyAfterImport,
+  lastPickedEntry,
+  newlyAddedEntries,
+  resolvePicked,
+} from "../gallery/mediaKind";
 import { duplicateIds, healthOf, type Unhealthy } from "../gallery/vaultHealth";
 import { membershipDiff, visibleSelection } from "../gallery/collections";
 import {
@@ -131,12 +136,16 @@ export default function WallpaperTab() {
           if (paths.length === 0) return;
           const seq = ++importSeq;
           const before = useStore.getState().cfg?.gallery ?? [];
+          const applyAfterImport =
+            useStore.getState().cfg?.wallpaper.applyAfterImport !== false;
           setDropBusy(true);
           api
             .galleryImportPaths(paths)
             .then(async (list) => {
               if (seq !== importSeq) return;
               const added = newlyAddedEntries(before, list);
+              const apply = entryToApplyAfterImport(applyAfterImport, before, list);
+              if (apply) await api.galleryApply(apply.id);
               await indexAfterImport(added.length);
               if (seq !== importSeq) return;
               toast(
@@ -340,6 +349,8 @@ export default function WallpaperTab() {
         const before = cfg.gallery;
         const list = await api.galleryImportFolder(folder);
         const added = newlyAddedEntries(before, list);
+        const apply = entryToApplyAfterImport(appliesOnImport, before, list);
+        if (apply) await api.galleryApply(apply.id);
         await indexAfterImport(added.length);
         toast("ok", t("gallery.imported-{n}-items-from-the-folder", { n: added.length }));
       },

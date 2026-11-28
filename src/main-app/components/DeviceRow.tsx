@@ -58,6 +58,13 @@ export function deviceTypeLabel(typeName: string): string {
   return raw ? raw[0]!.toUpperCase() + raw.slice(1) : "";
 }
 
+export function shouldCommitDeviceRenameOnBlur(
+  relatedTarget: EventTarget | null,
+  cancelButton: EventTarget | null,
+): boolean {
+  return cancelButton === null || relatedTarget !== cancelButton;
+}
+
 export function deviceName(
   d: RgbDeviceInfo,
   deviceNames: Record<string, string> = {},
@@ -94,6 +101,7 @@ export function DeviceRow({
   const [draft, setDraft] = useState("");
   const [open, setOpen] = useState(false);
   const renameFor = useRef<number | null>(null);
+  const cancelRenameButtonRef = useRef<HTMLButtonElement | null>(null);
   const justArrived = useRecentlyArrived(device.id);
 
   useEffect(() => {
@@ -150,7 +158,11 @@ export function DeviceRow({
               aria-label={t("lighting.rename-device", { name })}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setDraft(e.target.value)}
-              onBlur={commitRename}
+              onBlur={(e) => {
+                if (shouldCommitDeviceRenameOnBlur(e.relatedTarget, cancelRenameButtonRef.current)) {
+                  commitRename();
+                }
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
@@ -163,6 +175,8 @@ export function DeviceRow({
               className="min-w-0 flex-1 rounded-md border border-[rgb(var(--glow)/0.5)] bg-[var(--panel-strong)] px-2 py-1 text-sm font-semibold text-[var(--text)] outline-none"
             />
             <button
+              ref={cancelRenameButtonRef}
+              type="button"
               onClick={cancelRename}
               data-tip={t("common.cancel")}
               aria-label={t("common.cancel")}
